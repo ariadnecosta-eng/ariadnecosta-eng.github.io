@@ -36,30 +36,28 @@ canvas { background: #f8fafc; border-radius: 8px; }
 </head>
 <body>
 <h1>Reatância de eixo direto (Xd)</h1>
-<p><a href="index.html" style="color:#fda4af">← Voltar para minha página</a></p>
 <p>Calculada pelas curvas de circuito aberto e curto-circuito de máquina síncrona de polos salientes.</p>
-<p>Tensão base de linha (V): <input id="vbase" type="number" value="13800"></p>
-<p>Corrente base de armadura (A): <input id="ibase" type="number" value="1307.4"></p>
+<p>Tensão base de linha (V): <input id="vbase" type="number" value="220"></p>
+<p>Corrente base de armadura (A): <input id="ibase" type="number" value="118"></p>
 <p>Circuito aberto — If (A); tensão (V), um ponto por linha</p>
 <textarea id="cca" rows="8" cols="35">0; 0
-0.5; 6000
-1.0; 11000
-1.3; 13800
-2.0; 17500
-3.0; 21000</textarea>
+0.55; 50.5
+1.1; 101
+1.65; 151.5
+2.2; 195
+2.84; 220
+3.5; 240</textarea>
 <p>Curto-circuito — If (A); corrente (A), um ponto por linha</p>
 <textarea id="ccc" rows="8" cols="35">0; 0
-0.5; 311
-1.0; 622
-1.3; 809
-2.1; 1307
-3.0; 1868</textarea>
-<p>Os valores acima são um exemplo para você testar. Apague e digite os pontos do seu ensaio.</p>
+1.1; 59
+2.2; 118
+2.84; 152</textarea>
+<p>Os valores acima são um exemplo adaptado de Fitzgerald & Kingsley, Máquinas Elétricas, Exemplo 5.4: máquina síncrona de 45 kVA, 220 V. Os pontos da curva foram reconstruídos a partir dos valores do livro para você testar e conferir com o resultado dele, Xd não saturada de 0,919 pu e Xd saturada de 0,777 pu. Apague e digite os pontos do seu ensaio.</p>
 <p><button onclick="limpar()">Limpar os pontos de exemplo</button></p>
 <p>Critérios da região linear, definidos pelo usuário:</p>
-<p>R² mínimo: <input id="r2min" type="number" step="0.0001" value="0.98"></p>
-<p>Erro percentual absoluto médio máximo (%): <input id="erromedio" type="number" step="0.1" value="5"></p>
-<p>Desvio percentual máximo ponto a ponto (%): <input id="residuo" type="number" step="0.1" value="10"></p>
+<p>R² mínimo: <input id="r2min" type="number" step="0.0001" value="0.995"></p>
+<p>Erro percentual absoluto médio máximo (%): <input id="erromedio" type="number" step="0.1" value="1"></p>
+<p>Desvio percentual máximo ponto a ponto (%): <input id="residuo" type="number" step="0.1" value="2"></p>
 <p><button onclick="calcular()">Desenhar curvas e calcular</button></p>
 <canvas id="grafico" width="700" height="450" style="border:1px solid #999"></canvas>
 <p id="resultado"></p>
