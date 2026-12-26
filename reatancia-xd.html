@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Calculadora de Xd - Ariadne Costa</title>
+<style>
+/* Visual igual ao portfólio */
+body {
+  background: linear-gradient(#0f172a, #164e63);
+  color: #f8fafc;
+  font-family: Arial, sans-serif;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 24px;
+  line-height: 1.6;
+}
+h1 { color: #fda4af; }
+input, textarea {
+  background: #f8fafc;
+  color: #0f172a;
+  border: none;
+  border-radius: 6px;
+  padding: 6px;
+}
+button {
+  background: #fda4af;
+  color: #0f172a;
+  border: none;
+  border-radius: 6px;
+  padding: 10px 16px;
+  font-weight: bold;
+  cursor: pointer;
+}
+canvas { background: #f8fafc; border-radius: 8px; }
+</style>
+</head>
+<body>
+<h1>Reatância de eixo direto (Xd)</h1>
+<p>Calculada pelas curvas de circuito aberto e curto-circuito de máquina síncrona de polos salientes.</p>
+<p>Tensão base de linha (V): <input id="vbase" type="number" value="13800"></p>
+<p>Corrente base de armadura (A): <input id="ibase" type="number" value="1307.4"></p>
+<p>Circuito aberto — If (A); tensão (V), um ponto por linha</p>
+<textarea id="cca" rows="8" cols="35">0; 0
+0.5; 6000
+1.0; 11000
+1.3; 13800
+2.0; 17500
+3.0; 21000</textarea>
+<p>Curto-circuito — If (A); corrente (A), um ponto por linha</p>
+<textarea id="ccc" rows="8" cols="35">0; 0
+0.5; 311
+1.0; 622
+1.3; 809
+2.1; 1307
+3.0; 1868</textarea>
+<p>Os valores acima são um exemplo para você testar. Apague e digite os pontos do seu ensaio.</p>
+<p><button onclick="limpar()">Limpar os pontos de exemplo</button></p>
+<p>Critérios da região linear, definidos pelo usuário:</p>
+<p>R² mínimo: <input id="r2min" type="number" step="0.0001" value="0.98"></p>
+<p>Erro percentual absoluto médio máximo (%): <input id="erromedio" type="number" step="0.1" value="5"></p>
+<p>Desvio percentual máximo ponto a ponto (%): <input id="residuo" type="number" step="0.1" value="10"></p>
+<p><button onclick="calcular()">Desenhar curvas e calcular</button></p>
+<canvas id="grafico" width="700" height="450" style="border:1px solid #999"></canvas>
+<p id="resultado"></p>
+
+<h2>Como o método funciona</h2>
+<p>Esta calculadora obtém a reatância de eixo direto (Xd) de uma máquina síncrona de polos salientes a partir de dois ensaios: circuito aberto e curto-circuito, ambos em função da corrente de campo.</p>
+<p>Na curva de circuito aberto, a tensão sobe quase proporcional à corrente de campo no começo e depois satura. Prolongando a região linear inicial, obtemos a linha de entreferro. A região linear é escolhida gerando equações de reta com conjuntos crescentes de pontos e avaliando três critérios definidos pelo usuário: R², erro médio e resíduo máximo ponto a ponto.</p>
+<p>Imagine que você encosta uma régua nos primeiros pontos da curva de circuito aberto e tenta prolongar essa reta. Os três critérios servem pra responder: essa régua está bem encostada?</p>
+<p><strong>R² — a régua acompanha os pontos?</strong> Quanto mais perto de 1, mais os pontos estão em cima da reta. Se você inclui um ponto já saturado, ele foge da régua e o R² cai. É o sinal de que a região linear acabou.</p>
+<p><strong>Erro médio — em média, quanto a reta erra?</strong> Para cada ponto, comparamos o valor do ensaio com o valor que a reta prevê. Se um ponto mediu 6.000 V e a reta previa 5.700 V, o erro é de 5%. O erro médio é a média desses erros em todos os pontos usados.</p>
+<p><strong>Resíduo máximo — e o pior ponto?</strong> É o maior erro individual. Ele importa porque a média pode enganar: imagine 5 pontos perfeitos e 1 ponto saturado errando 20%. A média fica pequena, mas esse ponto não devia estar na região linear. O resíduo máximo denuncia ele.</p>
+<p>Resumindo: o R² olha o conjunto, o erro médio olha a distância típica e o resíduo máximo vigia o pior ponto. Você define os limites nos campos acima, e a calculadora escolhe a maior região linear que passa nos três.</p>
+<p>A Xd saturada vem da relação entre a tensão nominal e a corrente de curto-circuito na mesma corrente de campo. A Xd não saturada vem da tensão que a linha de entreferro daria na corrente de campo da corrente nominal. A RCC é a razão entre a corrente de campo da tensão nominal e a da corrente nominal.</p>
+<p>Limite do método: estes dois ensaios enxergam o eixo direto. A reatância de quadratura, Xq, pede outro ensaio, como o de escorregamento.</p>
+
+<script>
+// Lê uma caixa de pontos e transforma em lista de pares [If, valor]
+function lerPontos(id) {
+  let texto = document.getElementById(id).value;
+  let linhas = texto.trim().split("\n");
+  let pontos = [];
+  for (let linha of linhas) {
+    let partes = linha.split(";");
+    let x = parseFloat(partes[0].replace(",", "."));
+    let y = parseFloat(partes[1].replace(",", "."));
+    if (!isNaN(x) && !isNaN(y)) pontos.push([x, y]);
+  }
+  pontos.sort((a, b) => a[0] - b[0]);
+  if (pontos.length === 0 || pontos[0][0] > 0) pontos.unshift([0, 0]);
+  return pontos;
+}
+
+// Interpola: dado um y, acha o x na curva
+function xParaY(pontos, yAlvo) {
+  for (let i = 1; i < pontos.length; i++) {
+    if (pontos[i][1] >= yAlvo) {
+      let [x1, y1] = pontos[i - 1];
+      let [x2, y2] = pontos[i];
+      return x1 + (yAlvo - y1) * (x2 - x1) / (y2 - y1);
+    }
+  }
+  return NaN;
+}
+
+// Interpola: dado um x, acha o y na curva
+function yParaX(pontos, xAlvo) {
+  for (let i = 1; i < pontos.length; i++) {
+    if (pontos[i][0] >= xAlvo) {
+      let [x1, y1] = pontos[i - 1];
+      let [x2, y2] = pontos[i];
+      return y1 + (xAlvo - x1) * (y2 - y1) / (x2 - x1);
+    }
+  }
+  return NaN;
+}
+
+// Ajusta reta pela origem aos primeiros k pontos e avalia os critérios
+function avaliarReta(pontos, k) {
+  let somaXY = 0, somaXX = 0;
+  for (let i = 0; i < k; i++) {
+    somaXY += pontos[i][0] * pontos[i][1];
+    somaXX += pontos[i][0] * pontos[i][0];
+  }
+  let inclinacao = somaXY / somaXX;
+  let mediaY = 0, n = 0;
+  for (let i = 0; i < k; i++) { mediaY += pontos[i][1]; n++; }
+  mediaY = mediaY / n;
+  let ssRes = 0, ssTot = 0, somaErro = 0, residuoMax = 0;
+  for (let i = 0; i < k; i++) {
+    let previsto = inclinacao * pontos[i][0];
+    ssRes += Math.pow(pontos[i][1] - previsto, 2);
+    ssTot += Math.pow(pontos[i][1] - mediaY, 2);
+    if (pontos[i][1] > 0) {
+      let erro = Math.abs(pontos[i][1] - previsto) / pontos[i][1] * 100;
+      somaErro += erro;
+      if (erro > residuoMax) residuoMax = erro;
+    }
+  }
+  return { inclinacao: inclinacao, r2: 1 - ssRes / ssTot, erroMedio: somaErro / n, residuoMax: residuoMax, pontosUsados: k };
+}
+
+// Apaga os pontos de exemplo para o usuário digitar os seus
+function limpar() {
+  document.getElementById("cca").value = "";
+  document.getElementById("ccc").value = "";
+  document.getElementById("resultado").innerHTML = "";
+  let tela = document.getElementById("grafico");
+  tela.getContext("2d").clearRect(0, 0, tela.width, tela.height);
+}
+
+function calcular() {
+  let cca = lerPontos("cca");
+  let ccc = lerPontos("ccc");
+  let vbase = parseFloat(document.getElementById("vbase").value.replace(",", "."));
+  let ibase = parseFloat(document.getElementById("ibase").value.replace(",", "."));
+  let r2min = parseFloat(document.getElementById("r2min").value.replace(",", "."));
+  let erroMedioMax = parseFloat(document.getElementById("erromedio").value.replace(",", "."));
+  let residuoMaximo = parseFloat(document.getElementById("residuo").value.replace(",", "."));
+
+  // Escolhe a maior região linear que passa nos três critérios do usuário.
+  // O ponto (0,0) é referência matemática, não medição: fica fora da estatística.
+  let medidos = cca.filter(p => p[0] > 0 || p[1] > 0);
+  let melhor = null;
+  for (let k = 2; k <= medidos.length; k++) {
+    let teste = avaliarReta(medidos, k);
+    if (teste.r2 >= r2min && teste.erroMedio <= erroMedioMax && teste.residuoMax <= residuoMaximo) melhor = teste;
+  }
+  let inclinacao = melhor ? melhor.inclinacao : 0;
+
+  // Desenha as curvas em pu no canvas
+  let tela = document.getElementById("grafico");
+  let ctx = tela.getContext("2d");
+  ctx.clearRect(0, 0, tela.width, tela.height);
+  let xmax = Math.max(...cca.map(p => p[0]), ...ccc.map(p => p[0]));
+  let ymax = Math.max(...cca.map(p => p[1] / vbase), ...ccc.map(p => p[1] / ibase), inclinacao * xmax / vbase);
+  function px(x) { return 50 + (x / xmax) * (tela.width - 70); }
+  function py(y) { return tela.height - 40 - (y / ymax) * (tela.height - 70); }
+
+  // Eixos
+  ctx.strokeStyle = "#333";
+  ctx.beginPath();
+  ctx.moveTo(px(0), py(0));
+  ctx.lineTo(px(xmax), py(0));
+  ctx.moveTo(px(0), py(0));
+  ctx.lineTo(px(0), py(ymax));
+  ctx.stroke();
+
+  // Títulos dos eixos e legenda
+  ctx.fillStyle = "#333";
+  ctx.font = "14px Arial";
+  ctx.fillText("If (A)", tela.width - 60, tela.height - 12);
+  ctx.fillText("pu", 12, 24);
+  ctx.fillStyle = "blue";
+  ctx.fillText("Circuito aberto", tela.width - 190, 30);
+  ctx.fillStyle = "red";
+  ctx.fillText("Curto-circuito", tela.width - 190, 50);
+  ctx.fillStyle = "green";
+  ctx.fillText("Linha de entreferro", tela.width - 190, 70);
+
+  // Curva de circuito aberto, em azul
+  ctx.strokeStyle = "blue";
+  ctx.beginPath();
+  cca.forEach((p, i) => {
+    let X = px(p[0]), Y = py(p[1] / vbase);
+    if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y);
+  });
+  ctx.stroke();
+
+  // Curva de curto-circuito, em vermelho
+  ctx.strokeStyle = "red";
+  ctx.beginPath();
+  ccc.forEach((p, i) => {
+    let X = px(p[0]), Y = py(p[1] / ibase);
+    if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y);
+  });
+  ctx.stroke();
+
+  // Linha de entreferro prolongada
+  ctx.strokeStyle = "green";
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  ctx.moveTo(px(0), py(0));
+  ctx.lineTo(px(xmax), py(inclinacao * xmax / vbase));
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Números nos eixos
+  ctx.fillStyle = "#333";
+  ctx.font = "12px Arial";
+  for (let x = 0; x <= xmax; x += xmax / 6) ctx.fillText(x.toFixed(1), px(x) - 8, tela.height - 24);
+  for (let y = 0; y <= ymax; y += ymax / 5) ctx.fillText(y.toFixed(1), 18, py(y) + 4);
+
+  // Bolinhas nos pontos digitados
+  function bolinhas(pontos, base, cor) {
+    ctx.fillStyle = cor;
+    for (let p of pontos) {
+      ctx.beginPath();
+      ctx.arc(px(p[0]), py(p[1] / base), 4, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  }
+  bolinhas(cca, vbase, "blue");
+  bolinhas(ccc, ibase, "red");
+
+  // Destaca os pontos medidos usados na região linear
+  if (melhor) {
+    ctx.strokeStyle = "green";
+    ctx.lineWidth = 2;
+    for (let i = 0; i < melhor.pontosUsados; i++) {
+      ctx.beginPath();
+      ctx.arc(px(medidos[i][0]), py(medidos[i][1] / vbase), 8, 0, 2 * Math.PI);
+      ctx.stroke();
+    }
+    ctx.lineWidth = 1;
+  }
+
+  // Pontos de referência, igual à folha de ensaio
+  let ifv = xParaY(cca, vbase);
+  let ifi = xParaY(ccc, ibase);
+  let isc = yParaX(ccc, ifv);
+  let xdSat = 1 / (isc / ibase);
+  let rcc = ifv / ifi;
+  let xdNaoSat = (inclinacao * ifi) / vbase;
+  let zbase = (vbase / Math.sqrt(3)) / ibase;
+
+  if (!melhor) {
+    document.getElementById("resultado").innerHTML =
+      "Não foi possível identificar uma região linear que atenda aos três critérios estabelecidos. " +
+      "Confira os pontos do ensaio ou ajuste os limites dos critérios.";
+    return;
+  }
+
+  document.getElementById("resultado").innerHTML =
+    "Região linear: " + melhor.pontosUsados + " de " + medidos.length + " pontos medidos, critérios atendidos. R² = " + melhor.r2.toFixed(4) +
+    ", erro médio = " + melhor.erroMedio.toFixed(2) + "%, resíduo máximo = " + melhor.residuoMax.toFixed(2) + "%<br>" +
+    "If na tensão nominal: " + ifv.toFixed(3) + " A<br>" +
+    "If na corrente nominal: " + ifi.toFixed(3) + " A<br>" +
+    "Xd saturada: " + xdSat.toFixed(4) + " pu = " + (xdSat * zbase).toFixed(4) + " ohm/fase<br>" +
+    "Xd não saturada: " + xdNaoSat.toFixed(4) + " pu = " + (xdNaoSat * zbase).toFixed(4) + " ohm/fase<br>" +
+    "RCC: " + rcc.toFixed(4);
+}
+</script>
+</body>
+</html>
